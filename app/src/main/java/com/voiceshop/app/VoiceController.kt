@@ -8,29 +8,20 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.widget.Toast
+import java.util.Locale
 
 class VoiceController(
-    private val context: Context,
-    private val onModeChange: (ListenMode) -> Unit,
+    context: Context,
     private val onLiveTextChange: (String) -> Unit,
     private val onAddProducts: (List<String>) -> Unit
 ) {
-    private val handler = Handler(Looper.getMainLooper())
     private val speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
-
-    private var currentMode = ListenMode.IDLE
-    private var currentLang = AppLanguage.UK.code
+    private val handler = Handler(Looper.getMainLooper())
+    private var isRecording = false
     private var currentDraft = ""
 
-    private val delimitersRegex = Regex(
-        "\\b(следующий|далее|дальше|наступний|далі|next)\\b",
-        RegexOption.IGNORE_CASE
-    )
-    private val triggerRegex = Regex("\\b(запиши|запись|record)\\b", RegexOption.IGNORE_CASE)
-
     private val pauseRunnable = Runnable {
-        if (currentMode == ListenMode.RECORDING && currentDraft.isNotBlank()) {
+        if (isRecording && currentDraft.isNotBlank()) {
             commitDraft(currentDraft)
         }
     }
@@ -46,13 +37,9 @@ class VoiceController(
             override fun onEndOfSpeech() {}
 
             override fun onError(error: Int) {
-                if (currentMode != ListenMode.IDLE) {
-                    if (currentMode == ListenMode.RECORDING && currentDraft.isNotBlank()) {
-                        commitDraft(currentDraft)
-                    }
-                    handler.postDelayed({
-                        if (currentMode != ListenMode.IDLE) startLoop()
-                    }, 250)
+                if (isRecording) {
+                    if (currentDraft.isNotBlank()) commitDraft(currentDraft)
+                    handler.postDelayed({ if (isRecording) listen() }, 250)
                 }
             }
 
@@ -60,35 +47,25 @@ class VoiceController(
                 val text = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim() ?: return
-                if (text.isEmpty()) return
+                if (text.isEmpty() || !isRecording) return
 
-                if (currentMode == ListenMode.WAITING_COMMAND) {
-                    onLiveTextChange("Ожидание: $text")
-                    if (triggerRegex.containsMatchIn(text)) {
-                        val after = text.replace(triggerRegex, "").trim()
-                        switchMode(ListenMode.RECORDING)
-                        currentDraft = after
-                        onLiveTextChange(after)
-                        Toast.makeText(context, "Запись пошла!", Toast.LENGTH_SHORT).show()
-                        if (after.isNotEmpty()) {
-                            handler.removeCallbacks(pauseRunnable)
-                            handler.postDelayed(pauseRunnable, 3000L)
-                        }
-                    }
-                } else if (currentMode == ListenMode.RECORDING) {
-                    currentDraft = text
-                    onLiveTextChange(text)
+                currentDraft = text
+                onLiveTextChange(text)
 
-                    if (delimitersRegex.containsMatchIn(text)) {
-                        handler.removeCallbacks(pauseRunnable)
-                        commitDraft(text)
-                        speechRecognizer.cancel()
-                        startLoop()
-                        return
-                    }
+                val delimiterMatch = Regex(
+                    "\\b(следующий|далее|дальше|наступний|далі|next)\\b",
+                    RegexOption.IGNORE_CASE
+                )
+                if (delimiterMatch.containsMatchIn(text)) {
                     handler.removeCallbacks(pauseRunnable)
-                    handler.postDelayed(pauseRunnable, 3000L)
+                    commitDraft(text)
+                    speechRecognizer.cancel()
+                    listen()
+                    return
                 }
+
+                handler.removeCallbacks(pauseRunnable)
+                handler.postDelayed(pauseRunnable, 3000L)
             }
 
             override fun onResults(results: Bundle?) {
@@ -96,70 +73,56 @@ class VoiceController(
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim() ?: ""
 
-                if (currentMode == ListenMode.WAITING_COMMAND) {
-                    if (triggerRegex.containsMatchIn(finalStr)) {
-                        val after = finalStr.replace(triggerRegex, "").trim()
-                        switchMode(ListenMode.RECORDING)
-                        if (after.isNotEmpty()) commitDraft(after)
-                        Toast.makeText(context, "Запись пошла!", Toast.LENGTH_SHORT).show()
-                    }
-                    onLiveTextChange("")
-                } else if (currentMode == ListenMode.RECORDING) {
+                if (isRecording) {
                     handler.removeCallbacks(pauseRunnable)
                     val toSave = finalStr.ifEmpty { currentDraft }
                     commitDraft(toSave)
+                    listen()
                 }
-
-                if (currentMode != ListenMode.IDLE) startLoop()
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
     }
 
-    private fun switchMode(newMode: ListenMode) {
-        currentMode = newMode
-        onModeChange(newMode)
-    }
-
     private fun commitDraft(text: String) {
-        val parts = text.trim().split(delimitersRegex)
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+
+        val delimitersRegex = Regex(
+            "\\b(следующий|далее|дальше|наступний|далі|next)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val parts = cleaned.split(delimitersRegex)
             .map { it.trim().replaceFirstChar { c -> c.uppercase() } }
             .filter { it.isNotEmpty() }
 
-        if (parts.isNotEmpty()) onAddProducts(parts)
+        if (parts.isNotEmpty()) {
+            onAddProducts(parts)
+        }
         currentDraft = ""
         onLiveTextChange("")
     }
 
-    fun setMode(mode: ListenMode, langCode: String) {
-        currentLang = langCode
-        if (mode == ListenMode.IDLE) {
-            if (currentMode == ListenMode.RECORDING && currentDraft.isNotBlank()) {
-                commitDraft(currentDraft)
-            }
-            switchMode(ListenMode.IDLE)
-            onLiveTextChange("")
-            handler.removeCallbacks(pauseRunnable)
-            speechRecognizer.stopListening()
-        } else {
-            switchMode(mode)
-            startLoop()
-        }
+    fun start() {
+        isRecording = true
+        listen()
     }
 
-    fun updateLanguage(langCode: String) {
-        currentLang = langCode
-        if (currentMode != ListenMode.IDLE) {
-            speechRecognizer.cancel()
-            startLoop()
-        }
+    fun stop() {
+        if (currentDraft.isNotBlank()) commitDraft(currentDraft)
+        isRecording = false
+        currentDraft = ""
+        onLiveTextChange("")
+        handler.removeCallbacks(pauseRunnable)
+        speechRecognizer.stopListening()
     }
 
-    private fun startLoop() {
+    private fun listen() {
+        if (!isRecording) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
@@ -171,6 +134,7 @@ class VoiceController(
     }
 
     fun destroy() {
+        isRecording = false
         handler.removeCallbacksAndMessages(null)
         speechRecognizer.destroy()
     }
