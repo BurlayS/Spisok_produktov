@@ -45,23 +45,6 @@ import androidx.core.content.ContextCompat
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
-data class ProductItem(
-    val id: Long = System.nanoTime(),
-    val name: String,
-    val isBought: Boolean = false
-)
-
-enum class ListenMode {
-    IDLE,               // Выключено
-    WAITING_COMMAND,    // Режим "Голосовая команда" (ждём "Запиши")
-    RECORDING           // Режим "Запись" (диктовка продуктов)
-}
-
-enum class AppLanguage(val code: String, val label: String) {
-    UK("uk-UA", "UA"),
-    RU("ru-RU", "RU"),
-    EN("en-US", "EN")
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
