@@ -1,0 +1,68 @@
+<vector xmlns:android="http://android.com"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Тёплый светло-кремовый фон -->
+    <path
+        android:fillColor="#FFF8E1"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Мягкий декоративный круг на фоне -->
+    <path
+        android:fillColor="#FFECB3"
+        android:pathData="M54,54m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+
+    <!-- Пакет молока (слева) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,34 L44,34 L44,64 L30,64 Z" />
+    <path
+        android:fillColor="#42A5F5"
+        android:pathData="M30,44 L44,44 L44,54 L30,54 Z" />
+    <path
+        android:fillColor="#90CAF9"
+        android:pathData="M30,34 L37,27 L44,34 Z" />
+
+    <!-- Хрустящий багет (справа по диагонали) -->
+    <path
+        android:fillColor="#E69D45"
+        android:pathData="M62,28 C67,25 73,29 71,35 L62,62 C60,67 53,65 55,59 Z" />
+    <!-- Надрезы на багете -->
+    <path
+        android:strokeColor="#B86B1D"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M62,36 L67,38 M60,44 L65,46 M58,52 L63,54" />
+
+    <!-- Красное яблоко (по центру) -->
+    <path
+        android:fillColor="#E53935"
+        android:pathData="M51,48 C46,48 43,52 43,57 C43,63 47,67 51,67 C55,67 59,63 59,57 C59,52 56,48 51,48 Z" />
+    <!-- Зелёный листочек яблока -->
+    <path
+        android:fillColor="#43A047"
+        android:pathData="M51,48 C51,44 55,42 58,44 C56,47 53,48 51,48 Z" />
+
+    <!-- Спелый апельсин / помидор (справа снизу) -->
+    <path
+        android:fillColor="#FB8C00"
+        android:pathData="M68,53 C63,53 60,56 60,61 C60,65 63,68 68,68 C72,68 75,65 75,61 C75,56 72,53 68,53 Z" />
+
+    <!-- Плетёная корзина (передний план) -->
+    <path
+        android:fillColor="#8D6E63"
+        android:pathData="M26,60 L82,60 L75,80 C74,83 71,85 68,85 L40,85 C37,85 34,83 33,80 Z" />
+
+    <!-- Верхний ободок корзины -->
+    <path
+        android:fillColor="#6D4C41"
+        android:pathData="M24,58 L84,58 C85,58 86,59 86,60 L86,62 C86,63 85,64 84,64 L24,64 C23,64 22,63 22,62 L22,60 C22,59 23,58 24,58 Z" />
+
+    <!-- Плетение на корзине -->
+    <path
+        android:strokeColor="#5D4037"
+        android:strokeWidth="1.5"
+        android:pathData="M36,64 L40,85 M48,64 L50,85 M60,64 L58,85 M72,64 L68,85 M29,71 L79,71 M32,78 L76,78" />
+</vector>
