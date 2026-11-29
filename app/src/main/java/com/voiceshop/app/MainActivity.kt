@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,11 +74,6 @@ fun VoiceShopScreen() {
     }
 
     var items by remember { mutableStateOf(initialList) }
-    var selectedLang by remember {
-        val savedCode = prefs.getString("lang_code", AppLanguage.UK.code)
-        mutableStateOf(AppLanguage.entries.find { it.code == savedCode } ?: AppLanguage.UK)
-    }
-
     var listenMode by remember { mutableStateOf(ListenMode.IDLE) }
     var liveText by remember { mutableStateOf("") }
 
@@ -135,7 +129,20 @@ fun VoiceShopScreen() {
 
     val speechRecognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
 
-    fun startListeningLoop(mode: ListenMode, langCode: String) {
+    fun stopRecording() {
+        if (currentDraft.isNotBlank()) {
+            commitDraft(currentDraft)
+        }
+        listenMode = ListenMode.IDLE
+        liveText = ""
+        handler.removeCallbacks(pauseRunnable)
+        try {
+            speechRecognizer.stopListening()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun startListeningLoop(mode: ListenMode) {
         if (mode == ListenMode.IDLE) {
             speechRecognizer.stopListening()
             handler.removeCallbacks(pauseRunnable)
@@ -143,10 +150,22 @@ fun VoiceShopScreen() {
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                    arrayListOf("uk-UA", "ru-RU", "en-US")
+                )
+            } else {
+                putExtra(
+                    "android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES",
+                    arrayOf("uk-UA", "ru-RU", "en-US")
+                )
+            }
         }
         try {
             speechRecognizer.startListening(intent)
@@ -154,8 +173,8 @@ fun VoiceShopScreen() {
         }
     }
 
-    
-    DisposableEffect(Unit) {
+
+        DisposableEffect(Unit) {
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {
@@ -166,13 +185,13 @@ fun VoiceShopScreen() {
             override fun onEndOfSpeech() {}
 
             override fun onError(error: Int) {
-                if (listenMode != ListenMode.IDLE) {
-                    if (listenMode == ListenMode.RECORDING && currentDraft.isNotBlank()) {
+                if (listenMode == ListenMode.RECORDING) {
+                    if (currentDraft.isNotBlank()) {
                         commitDraft(currentDraft)
                     }
                     handler.postDelayed({
-                        if (listenMode != ListenMode.IDLE) {
-                            startListeningLoop(listenMode, selectedLang.code)
+                        if (listenMode == ListenMode.RECORDING) {
+                            startListeningLoop(ListenMode.RECORDING)
                         }
                     }, 250)
                 }
@@ -183,21 +202,7 @@ fun VoiceShopScreen() {
                 val text = matches?.firstOrNull()?.trim() ?: return
                 if (text.isEmpty()) return
 
-                if (listenMode == ListenMode.WAITING_COMMAND) {
-                    liveText = "Ожидание: $text"
-                    val triggerRegex = Regex("\\b(запиши|запись|record)\\b", RegexOption.IGNORE_CASE)
-                    if (triggerRegex.containsMatchIn(text)) {
-                        val afterTrigger = text.replace(triggerRegex, "").trim()
-                        listenMode = ListenMode.RECORDING
-                        currentDraft = afterTrigger
-                        liveText = afterTrigger
-                        Toast.makeText(context, "Запись пошла!", Toast.LENGTH_SHORT).show()
-                        if (afterTrigger.isNotEmpty()) {
-                            handler.removeCallbacks(pauseRunnable)
-                            handler.postDelayed(pauseRunnable, 3000L)
-                        }
-                    }
-                } else if (listenMode == ListenMode.RECORDING) {
+                if (listenMode == ListenMode.RECORDING) {
                     currentDraft = text
                     liveText = text
 
@@ -209,7 +214,7 @@ fun VoiceShopScreen() {
                         handler.removeCallbacks(pauseRunnable)
                         commitDraft(text)
                         speechRecognizer.cancel()
-                        startListeningLoop(ListenMode.RECORDING, selectedLang.code)
+                        startListeningLoop(ListenMode.RECORDING)
                         return
                     }
 
@@ -222,23 +227,11 @@ fun VoiceShopScreen() {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val finalStr = matches?.firstOrNull()?.trim() ?: ""
 
-                if (listenMode == ListenMode.WAITING_COMMAND) {
-                    val triggerRegex = Regex("\\b(запиши|запись|record)\\b", RegexOption.IGNORE_CASE)
-                    if (triggerRegex.containsMatchIn(finalStr)) {
-                        val afterTrigger = finalStr.replace(triggerRegex, "").trim()
-                        listenMode = ListenMode.RECORDING
-                        if (afterTrigger.isNotEmpty()) commitDraft(afterTrigger)
-                        Toast.makeText(context, "Запись пошла!", Toast.LENGTH_SHORT).show()
-                    }
-                    liveText = ""
-                } else if (listenMode == ListenMode.RECORDING) {
+                if (listenMode == ListenMode.RECORDING) {
                     handler.removeCallbacks(pauseRunnable)
                     val toSave = if (finalStr.isNotEmpty()) finalStr else currentDraft
                     commitDraft(toSave)
-                }
-
-                if (listenMode != ListenMode.IDLE) {
-                    startListeningLoop(listenMode, selectedLang.code)
+                    startListeningLoop(ListenMode.RECORDING)
                 }
             }
 
@@ -255,27 +248,7 @@ fun VoiceShopScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Список продуктов", fontWeight = FontWeight.Bold) },
-                actions = {
-                    Row(modifier = Modifier.padding(end = 8.dp)) {
-                        AppLanguage.entries.forEach { lang ->
-                            val isSelected = lang == selectedLang
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedLang = lang
-                                    prefs.edit().putString("lang_code", lang.code).apply()
-                                    if (listenMode != ListenMode.IDLE) {
-                                        speechRecognizer.cancel()
-                                        startListeningLoop(listenMode, lang.code)
-                                    }
-                                },
-                                label = { Text(lang.label, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.padding(horizontal = 2.dp)
-                            )
-                        }
-                    }
-                }
+                title = { Text("Список продуктов", fontWeight = FontWeight.Bold) }
             )
         }
     ) { padding ->
@@ -291,11 +264,7 @@ fun VoiceShopScreen() {
                     .fillMaxWidth()
                     .height(44.dp)
                     .background(
-                        color = when (listenMode) {
-                            ListenMode.RECORDING -> Color(0xFFFFEBEE)
-                            ListenMode.WAITING_COMMAND -> Color(0xFFFFF8E1)
-                            ListenMode.IDLE -> Color(0xFFF5F5F5)
-                        },
+                        color = if (listenMode == ListenMode.RECORDING) Color(0xFFFFEBEE) else Color(0xFFF5F5F5),
                         shape = RoundedCornerShape(8.dp)
                     )
                     .padding(horizontal = 12.dp),
@@ -304,9 +273,8 @@ fun VoiceShopScreen() {
                 Text(
                     text = when {
                         liveText.isNotEmpty() -> liveText
-                        listenMode == ListenMode.WAITING_COMMAND -> "Скажите «Запиши» (или «Record»)..."
                         listenMode == ListenMode.RECORDING -> "Говорите продукт (пауза 3 сек или «далее»)..."
-                        else -> "Нажмите «Запись» или «Голосовая команда»"
+                        else -> "Нажмите «Запись» чтобы надиктовать список"
                     },
                     color = Color.DarkGray,
                     fontSize = 14.sp,
@@ -330,8 +298,7 @@ fun VoiceShopScreen() {
                 Spacer(modifier = Modifier.width(36.dp))
             }
 
-
-                        // Список (таблица) продуктов
+            // Список (таблица) продуктов
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -353,7 +320,7 @@ fun VoiceShopScreen() {
                             fontWeight = FontWeight.Medium
                         )
 
-                        // 2. Название продукта (нажатие открывает редактирование)
+                        // 2. Название продукта
                         Text(
                             text = item.name,
                             modifier = Modifier
@@ -365,7 +332,7 @@ fun VoiceShopScreen() {
                             color = if (item.isBought) Color(0xFF2E7D32) else Color.Black
                         )
 
-                        // 3. Колонка статуса: жёлтый кружок <-> зелёная галочка
+                        // 3. Колонка статуса
                         Box(
                             modifier = Modifier
                                 .width(54.dp)
@@ -432,6 +399,10 @@ fun VoiceShopScreen() {
 
                 Button(
                     onClick = {
+                        // Автоматически прекращаем запись и фиксируем последний черновик
+                        if (listenMode == ListenMode.RECORDING) {
+                            stopRecording()
+                        }
                         val json = gson.toJson(items)
                         prefs.edit().putString("saved_list", json).apply()
                         Toast.makeText(context, "Список сохранён!", Toast.LENGTH_SHORT).show()
@@ -457,79 +428,38 @@ fun VoiceShopScreen() {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-
-                        // Нижний ряд голосовых кнопок: "Голосовая команда" и "Запись"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Нижняя кнопка "Запись" во всю ширину
+            Button(
+                onClick = {
+                    if (!hasMicPermission) {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        return@Button
+                    }
+                    if (listenMode == ListenMode.RECORDING) {
+                        stopRecording()
+                    } else {
+                        listenMode = ListenMode.RECORDING
+                        startListeningLoop(ListenMode.RECORDING)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (listenMode == ListenMode.RECORDING) Color(0xFFD32F2F) else Color(0xFF2E7D32)
+                ),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                Button(
-                    onClick = {
-                        if (!hasMicPermission) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            return@Button
-                        }
-                        if (listenMode == ListenMode.WAITING_COMMAND) {
-                            listenMode = ListenMode.IDLE
-                            liveText = ""
-                            speechRecognizer.stopListening()
-                        } else {
-                            listenMode = ListenMode.WAITING_COMMAND
-                            startListeningLoop(ListenMode.WAITING_COMMAND, selectedLang.code)
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (listenMode == ListenMode.WAITING_COMMAND) Color(0xFFFF9800) else Color(0xFF455A64)
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.RecordVoiceOver, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (listenMode == ListenMode.WAITING_COMMAND) "Жду «Запиши»" else "Голосовая команда",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (!hasMicPermission) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            return@Button
-                        }
-                        if (listenMode == ListenMode.RECORDING) {
-                            if (currentDraft.isNotBlank()) commitDraft(currentDraft)
-                            listenMode = ListenMode.IDLE
-                            liveText = ""
-                            speechRecognizer.stopListening()
-                        } else {
-                            listenMode = ListenMode.RECORDING
-                            startListeningLoop(ListenMode.RECORDING, selectedLang.code)
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (listenMode == ListenMode.RECORDING) Color(0xFFD32F2F) else Color(0xFF2E7D32)
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = if (listenMode == ListenMode.RECORDING) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (listenMode == ListenMode.RECORDING) "Стоп" else "Запись",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Icon(
+                    imageVector = if (listenMode == ListenMode.RECORDING) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (listenMode == ListenMode.RECORDING) "Стоп" else "Запись",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -613,6 +543,5 @@ fun VoiceShopScreen() {
         )
     }
 }
-
 
             
