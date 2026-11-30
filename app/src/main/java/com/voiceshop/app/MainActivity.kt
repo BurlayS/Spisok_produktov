@@ -172,9 +172,7 @@ fun VoiceShopScreen() {
         } catch (_: Exception) {
         }
     }
-
-
-        DisposableEffect(Unit) {
+    DisposableEffect(Unit) {
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {
@@ -284,7 +282,7 @@ fun VoiceShopScreen() {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Заголовок таблицы
+            // Заголовок таблицы (без знака №, строго выровнен со столбцами)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -292,9 +290,22 @@ fun VoiceShopScreen() {
                     .padding(vertical = 10.dp, horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("№", modifier = Modifier.width(34.dp), fontWeight = FontWeight.Bold)
-                Text("Продукт", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text("Статус", modifier = Modifier.width(54.dp), fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Продукт",
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp),
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier.width(64.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Статус",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Spacer(modifier = Modifier.width(36.dp))
             }
 
@@ -312,15 +323,7 @@ fun VoiceShopScreen() {
                             .padding(vertical = 10.dp, horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 1. Номер позиции
-                        Text(
-                            text = "${index + 1}.",
-                            modifier = Modifier.width(34.dp),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-
-                        // 2. Название продукта
+                        // 1. Название продукта
                         Text(
                             text = item.name,
                             modifier = Modifier
@@ -332,10 +335,10 @@ fun VoiceShopScreen() {
                             color = if (item.isBought) Color(0xFF2E7D32) else Color.Black
                         )
 
-                        // 3. Колонка статуса
+                        // 2. Колонка статуса
                         Box(
                             modifier = Modifier
-                                .width(54.dp)
+                                .width(64.dp)
                                 .clickable {
                                     items = items.mapIndexed { i, product ->
                                         if (i == index) product.copy(isBought = !product.isBought) else product
@@ -361,7 +364,7 @@ fun VoiceShopScreen() {
                             }
                         }
 
-                        // 4. Кнопка удаления конкретного пункта
+                        // 3. Кнопка удаления конкретного пункта
                         IconButton(
                             onClick = {
                                 items = items.filterIndexed { i, _ -> i != index }
@@ -379,7 +382,6 @@ fun VoiceShopScreen() {
                     HorizontalDivider(color = Color(0xFFEEEEEE))
                 }
             }
-
             Spacer(modifier = Modifier.height(10.dp))
 
             // Кнопки управления: + Добавить | Сохранить | Очистить
@@ -543,5 +545,3 @@ fun VoiceShopScreen() {
         )
     }
 }
-
-            
