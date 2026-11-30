@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -282,7 +283,7 @@ fun VoiceShopScreen() {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Заголовок таблицы (без знака №, строго выровнен со столбцами)
+            // Заголовок таблицы (без знака №, выровненный)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -317,6 +318,10 @@ fun VoiceShopScreen() {
                     .border(1.dp, Color.LightGray, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
             ) {
                 itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                    val status = item.currentStatus
+                    val isUkrainian = Locale.getDefault().language.equals("uk", ignoreCase = true)
+                    val outOfStockLabel = if (isUkrainian) "Нема" else "Нету"
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -331,36 +336,59 @@ fun VoiceShopScreen() {
                                 .clickable { editingIndex = index }
                                 .padding(vertical = 4.dp, horizontal = 4.dp),
                             fontSize = 17.sp,
-                            fontWeight = if (item.isBought) FontWeight.Bold else FontWeight.Normal,
-                            color = if (item.isBought) Color(0xFF2E7D32) else Color.Black
+                            fontWeight = if (status != 0) FontWeight.Bold else FontWeight.Normal,
+                            color = when (status) {
+                                1 -> Color(0xFF2E7D32) // Зелёный (куплено)
+                                2 -> Color(0xFF1565C0) // Синий (нету/нема)
+                                else -> Color.Black    // Чёрный (нужно купить)
+                            }
                         )
 
-                        // 2. Колонка статуса
+                        // 2. Колонка статуса: жёлтый кружок -> зелёная галочка -> синее "Нема"/"Нету"
                         Box(
                             modifier = Modifier
                                 .width(64.dp)
                                 .clickable {
+                                    val nextStatus = (status + 1) % 3
                                     items = items.mapIndexed { i, product ->
-                                        if (i == index) product.copy(isBought = !product.isBought) else product
+                                        if (i == index) {
+                                            product.copy(
+                                                status = nextStatus,
+                                                isBought = (nextStatus == 1)
+                                            )
+                                        } else {
+                                            product
+                                        }
                                     }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (item.isBought) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Куплено",
-                                    tint = Color(0xFF4CAF50),
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFFFC107))
-                                        .border(1.5.dp, Color(0xFFFFA000), CircleShape)
-                                )
+                            when (status) {
+                                1 -> {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Куплено",
+                                        tint = Color(0xFF4CAF50),
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                2 -> {
+                                    Text(
+                                        text = outOfStockLabel,
+                                        color = Color(0xFF1976D2),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                else -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFFFC107))
+                                            .border(1.5.dp, Color(0xFFFFA000), CircleShape)
+                                    )
+                                }
                             }
                         }
 
